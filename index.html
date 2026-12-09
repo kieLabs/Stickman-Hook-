@@ -1,4 +1,3 @@
-
 <!DOCTYPE html>
 <html lang="en">
 <head>
@@ -55,17 +54,47 @@
         }
 
         .badge {
-            background: rgba(255, 255, 255, 0.9);
-            padding: 10px 24px;
+            background: rgba(255, 255, 255, 0.92);
+            padding: 8px 18px;
             border-radius: 50px;
             box-shadow: 0 6px 15px rgba(0, 0, 0, 0.08);
-            font-size: 1.3rem;
+            font-size: 1.15rem;
             font-weight: 700;
             color: #2d3436;
             display: flex;
             align-items: center;
-            gap: 10px;
+            gap: 8px;
             border: 3px solid #ffeaa7;
+        }
+
+        .mode-switch {
+            display: flex;
+            background: rgba(255, 255, 255, 0.92);
+            padding: 4px;
+            border-radius: 50px;
+            box-shadow: 0 6px 15px rgba(0, 0, 0, 0.08);
+            border: 3px solid #dfe6e9;
+            pointer-events: auto;
+            gap: 4px;
+        }
+
+        .mode-btn {
+            border: none;
+            background: transparent;
+            padding: 6px 14px;
+            border-radius: 40px;
+            font-family: 'Fredoka', sans-serif;
+            font-size: 0.95rem;
+            font-weight: 700;
+            color: #636e72;
+            cursor: pointer;
+            transition: all 0.2s ease;
+        }
+
+        .mode-btn.active {
+            background: linear-gradient(135deg, #ff7675, #fdcb6e);
+            color: #ffffff;
+            box-shadow: 0 3px 8px rgba(255, 118, 117, 0.4);
         }
 
         .controls-group {
@@ -185,23 +214,12 @@
             font-weight: 700;
             border-radius: 50px;
             cursor: pointer;
-            box-shadow: 0 8px 20px rgba(0, 184, 148, 0.4);
-            transition: transform 0.15s ease, box-shadow 0.15s ease;
-        }
-
-        .btn-primary:hover {
-            transform: translateY(-3px) scale(1.03);
-            box-shadow: 0 12px 25px rgba(0, 184, 148, 0.5);
-        }
-
-        .btn-primary:active {
-            transform: translateY(1px);
-        }
-
-        @media (max-width: 600px) {
-            .badge { font-size: 1rem; padding: 8px 16px; }
-            .progress-container { width: 120px; }
-            .icon-btn { width: 42px; height: 42px; font-size: 1.1rem; }
+        @media (max-width: 720px) {
+            .top-bar { flex-wrap: wrap; gap: 8px; justify-content: center; }
+            .badge { font-size: 0.95rem; padding: 6px 14px; }
+            .mode-btn { font-size: 0.85rem; padding: 5px 11px; }
+            .progress-container { width: 140px; order: 3; }
+            .icon-btn { width: 40px; height: 40px; font-size: 1rem; }
         }
     </style>
 </head>
@@ -213,16 +231,27 @@
     <div id="ui-layer">
         <div class="top-bar">
             <div class="badge">
-                <span id="level-label">LEVEL 1 / 4</span>
+                <span id="level-label">LEVEL 1</span>
             </div>
 
-            <div class="progress-container">
+            <!-- Two Game Modes Switcher -->
+            <div class="mode-switch">
+                <button class="mode-btn active" id="mode-levels-btn">🏆 LEVELS</button>
+                <button class="mode-btn" id="mode-endless-btn">♾️ ENDLESS</button>
+            </div>
+
+            <div class="progress-container" id="progress-box">
                 <div id="progress-fill"></div>
             </div>
 
+            <div class="badge" id="best-score-badge" style="display: none; border-color: #74b9ff;">
+                <span id="best-score-label">BEST: 0m</span>
+            </div>
+
             <div class="controls-group">
+                <button class="icon-btn" id="skin-btn" title="Change Stickman Style">🦸</button>
                 <button class="icon-btn" id="sound-btn" title="Toggle Sound">🔊</button>
-                <button class="icon-btn" id="restart-btn" title="Restart Level">🔄</button>
+                <button class="icon-btn" id="restart-btn" title="Restart">🔄</button>
             </div>
         </div>
 
@@ -247,7 +276,13 @@
 
         // UI Elements
         const levelLabel = document.getElementById('level-label');
+        const progressBox = document.getElementById('progress-box');
         const progressFill = document.getElementById('progress-fill');
+        const bestScoreBadge = document.getElementById('best-score-badge');
+        const bestScoreLabel = document.getElementById('best-score-label');
+        const modeLevelsBtn = document.getElementById('mode-levels-btn');
+        const modeEndlessBtn = document.getElementById('mode-endless-btn');
+        const skinBtn = document.getElementById('skin-btn');
         const hintText = document.getElementById('hint-text');
         const modalOverlay = document.getElementById('modal-overlay');
         const modalTitle = document.getElementById('modal-title');
@@ -347,7 +382,11 @@
         resizeCanvas();
 
         // Game State
-        let currentLevelIndex = 0;
+        let gameMode = 'LEVELS'; // 'LEVELS' (Unlimited Procedural Levels) or 'ENDLESS' (Infinite Run)
+        let currentLevelNumber = 1;
+        let currentLevelData = null;
+        let endlessBest = parseInt(localStorage.getItem('stickman_hook_endless_best') || '0', 10);
+        let endlessNextSpawnX = 0;
         let isHolding = false;
         let gameState = 'PLAYING'; // 'PLAYING', 'WON'
         let cameraX = 0;
@@ -355,116 +394,133 @@
         let particles = [];
         let bgShapes = [];
 
-        // Level Definitions (Designed in 800px virtual vertical space)
-        const LEVELS = [
-            {
-                name: "Level 1",
-                bgColors: ['#fff5eb', '#ffe8d6'],
-                start: { x: 150, y: 350 },
-                finishX: 3400,
-                hooks: [
-                    { x: 420, y: 210 },
-                    { x: 850, y: 190 },
-                    { x: 1320, y: 230 },
-                    { x: 1800, y: 180 },
-                    { x: 2300, y: 220 },
-                    { x: 2820, y: 190 }
-                ],
-                trampolines: [
-                    { x: 150, y: 690, w: 150, h: 24, angle: 0, bounce: 19 },
-                    { x: 1560, y: 710, w: 160, h: 24, angle: 0, bounce: 21 }
-                ]
-            },
-            {
-                name: "Level 2",
-                bgColors: ['#e8f8f5', '#d1f2eb'],
-                start: { x: 150, y: 300 },
-                finishX: 4300,
-                hooks: [
-                    { x: 440, y: 200 },
-                    { x: 960, y: 250 },
-                    { x: 1550, y: 170 },
-                    { x: 2150, y: 280 },
-                    { x: 2700, y: 180 },
-                    { x: 3250, y: 210 },
-                    { x: 3780, y: 170 }
-                ],
-                trampolines: [
-                    { x: 150, y: 690, w: 150, h: 24, angle: 0, bounce: 19 },
-                    { x: 1250, y: 710, w: 140, h: 24, angle: 0.12, bounce: 22 },
-                    { x: 2430, y: 710, w: 150, h: 24, angle: 0, bounce: 23 }
-                ]
-            },
-            {
-                name: "Level 3",
-                bgColors: ['#f4ecf7', '#ebdef0'],
-                start: { x: 150, y: 280 },
-                finishX: 5200,
-                hooks: [
-                    { x: 450, y: 190 },
-                    { x: 1020, y: 150 },
-                    { x: 1680, y: 290 },
-                    { x: 2260, y: 160 },
-                    { x: 2950, y: 260 },
-                    { x: 3580, y: 150 },
-                    { x: 4180, y: 240 },
-                    { x: 4680, y: 170 }
-                ],
-                trampolines: [
-                    { x: 150, y: 690, w: 150, h: 24, angle: 0, bounce: 19 },
-                    { x: 1350, y: 710, w: 130, h: 24, angle: 0.15, bounce: 23 },
-                    { x: 2620, y: 710, w: 130, h: 24, angle: 0.1, bounce: 23 },
-                    { x: 3880, y: 710, w: 140, h: 24, angle: 0, bounce: 22 }
-                ]
-            },
-            {
-                name: "Level 4",
-                bgColors: ['#ebf5fb', '#d6eaf8'],
-                start: { x: 150, y: 250 },
-                finishX: 6200,
-                hooks: [
-                    { x: 460, y: 180 },
-                    { x: 1100, y: 260 },
-                    { x: 1780, y: 150 },
-                    { x: 2480, y: 150 },
-                    { x: 3150, y: 280 },
-                    { x: 3820, y: 160 },
-                    { x: 4520, y: 250 },
-                    { x: 5150, y: 150 },
-                    { x: 5680, y: 190 }
-                ],
-                trampolines: [
-                    { x: 150, y: 690, w: 140, h: 24, angle: 0, bounce: 19 },
-                    { x: 2130, y: 710, w: 140, h: 24, angle: 0.18, bounce: 24 },
-                    { x: 3480, y: 710, w: 130, h: 24, angle: 0.12, bounce: 23 },
-                    { x: 4840, y: 710, w: 140, h: 24, angle: 0, bounce: 23 }
-                ]
-            }
+        // Stickman Stylish Themes (Skins)
+        const SKINS = [
+            { name: 'Crimson Hero', suit: '#ff4757', scarf: '#ffa502', visor: '#ffffff', pupil: '#1e272e', aura: 'rgba(255, 71, 87, 0.22)' },
+            { name: 'Cyber Ninja', suit: '#2f3542', scarf: '#00d2d3', visor: '#ffdd59', pupil: '#ff3f34', aura: 'rgba(0, 210, 211, 0.25)' },
+            { name: 'Golden Flash', suit: '#ffa502', scarf: '#ff4757', visor: '#ffffff', pupil: '#2f3542', aura: 'rgba(255, 165, 2, 0.25)' },
+            { name: 'Neon Phantom', suit: '#8c7ae6', scarf: '#00a8ff', visor: '#fbc531', pupil: '#192a56', aura: 'rgba(140, 122, 230, 0.25)' }
+        ];
+        let currentSkinIndex = 0;
+
+        // Pastel Sky Themes for Unlimited Levels
+        const BG_PALETTES = [
+            ['#fff5eb', '#ffe8d6'],
+            ['#e8f8f5', '#d1f2eb'],
+            ['#f4ecf7', '#ebdef0'],
+            ['#ebf5fb', '#d6eaf8'],
+            ['#fef9e7', '#fcf3cf'],
+            ['#fdedec', '#fadbd8']
         ];
 
-        // Player Object
+        // Procedural Unlimited Level Generator
+        function generateUnlimitedLevel(levelNum) {
+            const palette = BG_PALETTES[(levelNum - 1) % BG_PALETTES.length];
+            const difficulty = Math.min(1, (levelNum - 1) * 0.08); // Scales smoothly
+            const totalHooks = Math.min(18, 6 + Math.floor(levelNum * 1.1));
+
+            const hooks = [];
+            const trampolines = [
+                { x: 140, y: 690, w: 150, h: 24, angle: 0, bounce: 19.5, compress: 0 }
+            ];
+
+            let curX = 430;
+            for (let i = 0; i < totalHooks; i++) {
+                const gapX = 430 + Math.random() * (130 + difficulty * 130);
+                const hookY = 150 + Math.random() * (145 + difficulty * 35);
+                hooks.push({ x: curX, y: hookY });
+
+                // Add strategic bouncy trampolines under wider gaps
+                if (i > 0 && i % 2 === 1 && Math.random() > 0.22) {
+                    trampolines.push({
+                        x: curX - gapX * 0.45,
+                        y: 705,
+                        w: Math.max(115, 150 - difficulty * 25),
+                        h: 24,
+                        angle: (Math.random() - 0.3) * 0.14,
+                        bounce: 21 + Math.random() * 3,
+                        compress: 0
+                    });
+                }
+                curX += gapX;
+            }
+
+            return {
+                name: `Level ${levelNum}`,
+                bgColors: palette,
+                start: { x: 150, y: 320 },
+                finishX: curX + 260,
+                hooks,
+                trampolines
+            };
+        }
+
+        // Endless Mode Chunk Generator (Spawns infinitely ahead of player)
+        function extendEndlessWorld(targetX) {
+            while (endlessNextSpawnX < targetX) {
+                const distMeters = Math.floor(endlessNextSpawnX / 40);
+                const diff = Math.min(1, distMeters / 600);
+                const gapX = 440 + Math.random() * (140 + diff * 140);
+                const hookY = 150 + Math.random() * 165;
+
+                currentLevelData.hooks.push({ x: endlessNextSpawnX, y: hookY });
+
+                if (Math.random() > 0.38) {
+                    currentLevelData.trampolines.push({
+                        x: endlessNextSpawnX - gapX * 0.42,
+                        y: 705,
+                        w: Math.max(115, 150 - diff * 25),
+                        h: 24,
+                        angle: (Math.random() - 0.3) * 0.12,
+                        bounce: 21.5 + Math.random() * 2.5,
+                        compress: 0
+                    });
+                }
+
+                // Add parallax clouds/shapes ahead
+                bgShapes.push({
+                    x: endlessNextSpawnX + Math.random() * 180,
+                    y: 120 + Math.random() * 520,
+                    size: 45 + Math.random() * 85,
+                    type: Math.random() > 0.5 ? 'circle' : 'roundedRect',
+                    parallax: 0.35
+                });
+
+                endlessNextSpawnX += gapX;
+            }
+
+            // Cleanup off-screen old objects to keep 60 FPS forever
+            const cleanupX = cameraX - 600;
+            if (currentLevelData.hooks.length > 25) {
+                currentLevelData.hooks = currentLevelData.hooks.filter(h => h.x > cleanupX);
+                currentLevelData.trampolines = currentLevelData.trampolines.filter(t => t.x + t.w > cleanupX);
+                bgShapes = bgShapes.filter(s => s.x > cleanupX * 0.35 - 300);
+            }
+        }
+
+        // Player Object with Scarf Physics History
         const player = {
             x: 150,
             y: 350,
             vx: 6,
             vy: -4,
-            radius: 18,
+            radius: 19,
             rotation: 0,
             angularVel: 0.08,
             hooked: false,
             activeHook: null,
             ropeLength: 0,
-            curlAmount: 0, // 0 = stretched, 1 = curled ball
-            color: '#ff4757'
+            curlAmount: 0, // 0 = stretched acrobatic pose, 1 = curled ball
+            scarfNodes: []
         };
 
         const GRAVITY = 0.48;
-        const MAX_HOOK_RANGE = 460;
+        const MAX_HOOK_RANGE = 480;
 
         // Generate soft floating background decorations
-        function generateBackgroundDecor(finishX) {
+        function generateBackgroundDecor(maxX) {
             bgShapes = [];
-            for (let x = -200; x < finishX + 1200; x += 260) {
+            for (let x = -200; x < maxX + 1200; x += 260) {
                 bgShapes.push({
                     x: x + Math.random() * 120,
                     y: 120 + Math.random() * 520,
@@ -475,14 +531,40 @@
             }
         }
 
-        // Load Level
-        function loadLevel(index) {
-            currentLevelIndex = index % LEVELS.length;
-            const lvl = LEVELS[currentLevelIndex];
+        // Start / Reset Game in Current Mode
+        function startGame(levelNum = currentLevelNumber) {
+            if (gameMode === 'LEVELS') {
+                currentLevelNumber = Math.max(1, levelNum);
+                currentLevelData = generateUnlimitedLevel(currentLevelNumber);
 
-            player.x = lvl.start.x;
-            player.y = lvl.start.y;
-            player.vx = 6.5;
+                levelLabel.textContent = `LEVEL ${currentLevelNumber}`;
+                progressBox.style.display = 'block';
+                bestScoreBadge.style.display = 'none';
+                progressFill.style.width = '0%';
+                generateBackgroundDecor(currentLevelData.finishX);
+            } else {
+                // Endless Mode Setup
+                currentLevelData = {
+                    name: 'Endless Mode',
+                    bgColors: ['#ebf5fb', '#e8f8f5'],
+                    start: { x: 150, y: 320 },
+                    finishX: Infinity,
+                    hooks: [{ x: 430, y: 200 }],
+                    trampolines: [{ x: 140, y: 690, w: 155, h: 24, angle: 0, bounce: 20, compress: 0 }]
+                };
+                endlessNextSpawnX = 880;
+                bgShapes = [];
+                extendEndlessWorld(2500);
+
+                levelLabel.textContent = `DISTANCE: 0m`;
+                progressBox.style.display = 'none';
+                bestScoreBadge.style.display = 'flex';
+                bestScoreLabel.textContent = `BEST: ${endlessBest}m`;
+            }
+
+            player.x = currentLevelData.start.x;
+            player.y = currentLevelData.start.y;
+            player.vx = 6.8;
             player.vy = -5;
             player.rotation = 0;
             player.angularVel = 0.06;
@@ -490,38 +572,34 @@
             player.activeHook = null;
             player.curlAmount = 0;
 
+            // Initialize flowing ninja scarf nodes
+            player.scarfNodes = [];
+            for (let i = 0; i < 7; i++) {
+                player.scarfNodes.push({ x: player.x - i * 6, y: player.y });
+            }
+
             cameraX = 0;
             trail = [];
             particles = [];
             gameState = 'PLAYING';
             isHolding = false;
 
-            // Reset trampolines bounce animation state
-            lvl.trampolines.forEach(t => t.compress = 0);
-
-            generateBackgroundDecor(lvl.finishX);
-
-            levelLabel.textContent = `LEVEL ${currentLevelIndex + 1} / ${LEVELS.length}`;
-            progressFill.style.width = '0%';
             modalOverlay.style.display = 'none';
-            hintText.style.display = currentLevelIndex === 0 ? 'block' : 'none';
+            hintText.style.display = (gameMode === 'LEVELS' && currentLevelNumber === 1) ? 'block' : 'none';
         }
 
         // Find best hook in range (prioritizing hooks slightly ahead of player)
         function findNearestHook() {
-            const lvl = LEVELS[currentLevelIndex];
             let bestHook = null;
             let bestScore = Infinity;
 
-            for (const hook of lvl.hooks) {
+            for (const hook of currentLevelData.hooks) {
                 const dx = hook.x - player.x;
                 const dy = hook.y - player.y;
                 const dist = Math.hypot(dx, dy);
 
-                // Must be within range and not too far behind the player
                 if (dist <= MAX_HOOK_RANGE && dx > -140) {
-                    // Favor hooks ahead of the player slightly
-                    const score = dist - (dx > 0 ? 60 : 0);
+                    const score = dist - (dx > 0 ? 65 : 0);
                     if (score < bestScore) {
                         bestScore = score;
                         bestHook = hook;
@@ -608,7 +686,7 @@
                     attachHook();
                 }
             } else if (e.code === 'KeyR') {
-                loadLevel(currentLevelIndex);
+                startGame(currentLevelNumber);
             }
         });
 
@@ -619,9 +697,32 @@
             }
         });
 
-        // UI Button Listeners
-        restartBtn.addEventListener('click', () => loadLevel(currentLevelIndex));
-        nextLevelBtn.addEventListener('click', () => loadLevel(currentLevelIndex + 1));
+        // UI & Mode Switch Listeners
+        modeLevelsBtn.addEventListener('click', () => {
+            if (gameMode !== 'LEVELS') {
+                gameMode = 'LEVELS';
+                modeLevelsBtn.classList.add('active');
+                modeEndlessBtn.classList.remove('active');
+                startGame(currentLevelNumber);
+            }
+        });
+
+        modeEndlessBtn.addEventListener('click', () => {
+            if (gameMode !== 'ENDLESS') {
+                gameMode = 'ENDLESS';
+                modeEndlessBtn.classList.add('active');
+                modeLevelsBtn.classList.remove('active');
+                startGame(1);
+            }
+        });
+
+        skinBtn.addEventListener('click', () => {
+            currentSkinIndex = (currentSkinIndex + 1) % SKINS.length;
+            playSound('hook');
+        });
+
+        restartBtn.addEventListener('click', () => startGame(currentLevelNumber));
+        nextLevelBtn.addEventListener('click', () => startGame(currentLevelNumber + 1));
         soundBtn.addEventListener('click', () => {
             soundEnabled = !soundEnabled;
             soundBtn.textContent = soundEnabled ? '🔊' : '🔇';
@@ -646,7 +747,11 @@
 
         // Physics & Game Update Loop
         function update() {
-            const lvl = LEVELS[currentLevelIndex];
+            const lvl = currentLevelData;
+
+            if (gameMode === 'ENDLESS') {
+                extendEndlessWorld(player.x + virtualWidth * 1.8);
+            }
 
             // If player is holding button but wasn't hooked yet, keep trying to hook nearest anchor
             if (isHolding && !player.hooked && gameState === 'PLAYING') {
@@ -664,13 +769,32 @@
             player.x += player.vx;
             player.y += player.vy;
 
+            // Update Flowing Scarf Physics
+            if (player.scarfNodes.length > 0) {
+                player.scarfNodes[0].x = player.x;
+                player.scarfNodes[0].y = player.y;
+                for (let i = 1; i < player.scarfNodes.length; i++) {
+                    const prev = player.scarfNodes[i - 1];
+                    const curr = player.scarfNodes[i];
+                    curr.y += 0.6 + Math.sin(Date.now() * 0.015 + i) * 0.5;
+                    curr.x -= 1.2;
+                    const dx = curr.x - prev.x;
+                    const dy = curr.y - prev.y;
+                    const d = Math.hypot(dx, dy);
+                    const segLen = 6.5;
+                    if (d > segLen) {
+                        curr.x = prev.x + (dx / d) * segLen;
+                        curr.y = prev.y + (dy / d) * segLen;
+                    }
+                }
+            }
+
             // Pendulum Rope Constraint Physics
             if (player.hooked && player.activeHook) {
                 const dx = player.x - player.activeHook.x;
                 const dy = player.y - player.activeHook.y;
                 const dist = Math.hypot(dx, dy);
 
-                // Gradually reel in slightly if rope is very long for snappier swing
                 if (player.ropeLength > 210) {
                     player.ropeLength -= 1.2;
                 }
@@ -679,31 +803,26 @@
                     const nx = dx / dist;
                     const ny = dy / dist;
 
-                    // Snap position back onto rope radius
                     player.x = player.activeHook.x + nx * player.ropeLength;
                     player.y = player.activeHook.y + ny * player.ropeLength;
 
-                    // Project velocity onto tangent vector (remove radial outward velocity)
                     const radialVel = player.vx * nx + player.vy * ny;
                     if (radialVel > 0) {
                         player.vx -= radialVel * nx;
                         player.vy -= radialVel * ny;
                     }
 
-                    // Slight swing pump boost when swinging downward/forward
                     if (player.vy > 0 && player.vx > 0) {
                         player.vx += 0.14;
                     }
                 }
 
-                // Point stickman's head/body along swing angle
                 const targetAngle = Math.atan2(dy, dx) - Math.PI / 2;
                 player.rotation = targetAngle;
-                player.curlAmount += (1 - player.curlAmount) * 0.2;
+                player.curlAmount += (1 - player.curlAmount) * 0.22;
             } else {
-                // Free-fall spinning & stretching
                 player.rotation += player.angularVel;
-                const targetCurl = player.vy > 6 ? 0 : 0.7;
+                const targetCurl = player.vy > 5 ? 0 : 0.65;
                 player.curlAmount += (targetCurl - player.curlAmount) * 0.12;
             }
 
@@ -711,7 +830,6 @@
             for (const tramp of lvl.trampolines) {
                 if (tramp.compress > 0) tramp.compress *= 0.85;
 
-                // Transform player coords into trampoline local space
                 const cx = tramp.x + tramp.w / 2;
                 const cy = tramp.y + tramp.h / 2;
                 const dx = player.x - cx;
@@ -726,18 +844,15 @@
                     Math.abs(localY) < tramp.h / 2 + player.radius &&
                     player.vy > 0
                 ) {
-                    // Release hook if bouncing
                     if (player.hooked) releaseHook();
 
-                    // Launch perpendicular to trampoline angle
                     const launchAngle = -Math.PI / 2 + tramp.angle;
-                    player.vx = Math.max(player.vx, 7) + Math.cos(launchAngle) * tramp.bounce * 0.45;
+                    player.vx = Math.max(player.vx, 7.2) + Math.cos(launchAngle) * tramp.bounce * 0.45;
                     player.vy = Math.sin(launchAngle) * tramp.bounce;
                     player.angularVel = 0.18;
                     tramp.compress = 12;
                     playSound('boing');
 
-                    // Bounce particles
                     for (let i = 0; i < 12; i++) {
                         particles.push({
                             x: player.x,
@@ -777,103 +892,171 @@
             const targetCamX = player.x - virtualWidth * 0.28;
             cameraX += (Math.max(0, targetCamX) - cameraX) * 0.12;
 
-            // Update Progress Bar
-            const progress = Math.min(100, Math.max(0, ((player.x - lvl.start.x) / (lvl.finishX - lvl.start.x)) * 100));
-            progressFill.style.width = `${progress}%`;
+            if (gameMode === 'LEVELS') {
+                // Update Progress Bar
+                const progress = Math.min(100, Math.max(0, ((player.x - lvl.start.x) / (lvl.finishX - lvl.start.x)) * 100));
+                progressFill.style.width = `${progress}%`;
 
-            // Check Win Condition (Crossing Finish Line)
-            if (gameState === 'PLAYING' && player.x >= lvl.finishX) {
-                gameState = 'WON';
-                releaseHook();
-                playSound('win');
-                spawnConfetti();
+                // Check Win Condition (Crossing Finish Line)
+                if (gameState === 'PLAYING' && player.x >= lvl.finishX) {
+                    gameState = 'WON';
+                    releaseHook();
+                    playSound('win');
+                    spawnConfetti();
 
-                if (currentLevelIndex === LEVELS.length - 1) {
-                    modalTitle.textContent = "CHAMPION! 🏆";
-                    modalSubtitle.textContent = "You beat all levels!";
-                    nextLevelBtn.textContent = "PLAY AGAIN ↺";
-                } else {
                     modalTitle.textContent = "AWESOME! 🎉";
-                    modalSubtitle.textContent = `Level ${currentLevelIndex + 1} Cleared!`;
-                    nextLevelBtn.textContent = "NEXT LEVEL ➔";
-                }
+                    modalSubtitle.textContent = `Level ${currentLevelNumber} Cleared!`;
+                    nextLevelBtn.textContent = `LEVEL ${currentLevelNumber + 1} ➔`;
 
-                setTimeout(() => {
-                    modalOverlay.style.display = 'flex';
-                }, 650);
+                    setTimeout(() => {
+                        modalOverlay.style.display = 'flex';
+                    }, 600);
+                }
+            } else {
+                // Endless Mode Distance Tracking
+                const meters = Math.max(0, Math.floor((player.x - lvl.start.x) / 40));
+                levelLabel.textContent = `DISTANCE: ${meters}m`;
+                if (meters > endlessBest) {
+                    endlessBest = meters;
+                    localStorage.setItem('stickman_hook_endless_best', endlessBest);
+                    bestScoreLabel.textContent = `BEST: ${endlessBest}m`;
+                }
             }
 
             // Check Out-of-Bounds Fall (Auto-Restart)
             if (gameState === 'PLAYING' && player.y > VIRTUAL_HEIGHT + 120) {
                 playSound('fall');
-                loadLevel(currentLevelIndex);
+                startGame(currentLevelNumber);
             }
         }
 
-        // Draw Stickman Character with Dynamic Limbs
+        // Draw Stylish Stickman Character with Flowing Scarf, Visor & Dynamic Limbs
         function drawStickman() {
+            const skin = SKINS[currentSkinIndex];
+            const curl = player.curlAmount;
+
+            // 1. Draw Flowing Hero Scarf Trail behind stickman
+            if (player.scarfNodes.length > 1) {
+                ctx.save();
+                ctx.beginPath();
+                ctx.moveTo(player.scarfNodes[0].x, player.scarfNodes[0].y);
+                for (let i = 1; i < player.scarfNodes.length; i++) {
+                    ctx.lineTo(player.scarfNodes[i].x, player.scarfNodes[i].y);
+                }
+                ctx.strokeStyle = skin.scarf;
+                ctx.lineWidth = 9;
+                ctx.lineCap = 'round';
+                ctx.lineJoin = 'round';
+                ctx.stroke();
+
+                ctx.strokeStyle = '#2d3436';
+                ctx.lineWidth = 2.5;
+                ctx.stroke();
+                ctx.restore();
+            }
+
             ctx.save();
             ctx.translate(player.x, player.y);
             ctx.rotate(player.rotation);
 
-            const curl = player.curlAmount;
-
-            // Outer glowing aura when swinging fast
+            // 2. Outer Energy Aura when swinging
             if (player.hooked) {
                 ctx.beginPath();
-                ctx.arc(0, 0, player.radius + 7, 0, Math.PI * 2);
-                ctx.fillStyle = 'rgba(255, 71, 87, 0.2)';
+                ctx.arc(0, 0, player.radius + 9, 0, Math.PI * 2);
+                ctx.fillStyle = skin.aura;
                 ctx.fill();
             }
 
-            // Body / Suit Circle
+            // 3. Dynamic Articulated Arms & Legs (Behind Body)
+            ctx.strokeStyle = '#2d3436';
+            ctx.lineWidth = 5.5;
+            ctx.lineCap = 'round';
+            ctx.lineJoin = 'round';
+
+            const limbExt = (1 - curl) * 18;
+            const swingWave = Math.sin(Date.now() * 0.015) * (1 - curl) * 5;
+
+            // Arms (Reaching upward when swinging/falling)
+            ctx.beginPath();
+            ctx.moveTo(-7, -3);
+            ctx.quadraticCurveTo(-12 - limbExt * 0.5, -10 - limbExt, -14 - limbExt, -16 - limbExt * 0.9 + swingWave);
+            ctx.moveTo(7, -3);
+            ctx.quadraticCurveTo(12 + limbExt * 0.5, -10 - limbExt, 14 + limbExt, -16 - limbExt * 0.9 - swingWave);
+            ctx.stroke();
+
+            // Inner colored sleeve accents on arms
+            ctx.strokeStyle = skin.suit;
+            ctx.lineWidth = 2.5;
+            ctx.stroke();
+
+            // Legs (Kicking dynamically in air)
+            ctx.strokeStyle = '#2d3436';
+            ctx.lineWidth = 5.5;
+            ctx.beginPath();
+            ctx.moveTo(-5, 11);
+            ctx.quadraticCurveTo(-8 - limbExt * 0.4, 17 + limbExt * 0.6, -11 - limbExt * 0.8, 22 + limbExt - swingWave);
+            ctx.moveTo(5, 11);
+            ctx.quadraticCurveTo(8 + limbExt * 0.4, 17 + limbExt * 0.6, 11 + limbExt * 0.8, 22 + limbExt + swingWave);
+            ctx.stroke();
+
+            // Stylish Shoes/Boots
+            ctx.fillStyle = skin.scarf;
+            ctx.beginPath();
+            ctx.arc(-11 - limbExt * 0.8, 22 + limbExt - swingWave, 4.2, 0, Math.PI * 2);
+            ctx.arc(11 + limbExt * 0.8, 22 + limbExt + swingWave, 4.2, 0, Math.PI * 2);
+            ctx.fill();
+
+            // 4. Main Acrobatic Body / Head
             ctx.beginPath();
             ctx.arc(0, 0, player.radius, 0, Math.PI * 2);
-            ctx.fillStyle = player.color;
+            ctx.fillStyle = skin.suit;
             ctx.fill();
             ctx.lineWidth = 3.5;
             ctx.strokeStyle = '#2d3436';
             ctx.stroke();
 
-            // Cute Stickman Face / Headband
-            ctx.fillStyle = '#ffffff';
+            // Glossy Top Highlight on Suit
             ctx.beginPath();
-            ctx.arc(5, -4, 4.5, 0, Math.PI * 2);
-            ctx.fill();
-            ctx.fillStyle = '#2d3436';
-            ctx.beginPath();
-            ctx.arc(6.5, -4, 2, 0, Math.PI * 2);
+            ctx.arc(-5, -7, 6, 0, Math.PI * 2);
+            ctx.fillStyle = 'rgba(255, 255, 255, 0.25)';
             ctx.fill();
 
-            // Dynamic Arms & Legs (Curl in when swinging, stretch out when falling)
+            // 5. Hero Headband / Scarf Knot
+            ctx.fillStyle = skin.scarf;
+            ctx.beginPath();
+            ctx.roundRect(-player.radius + 1, -11, (player.radius - 1) * 2, 5.5, 3);
+            ctx.fill();
+            ctx.lineWidth = 2;
             ctx.strokeStyle = '#2d3436';
-            ctx.lineWidth = 4;
-            ctx.lineCap = 'round';
-
-            const limbExtension = (1 - curl) * 16;
-
-            // Left & Right Arms
-            ctx.beginPath();
-            ctx.moveTo(-6, -4);
-            ctx.lineTo(-10 - limbExtension, -12 - limbExtension * 0.8);
-            ctx.moveTo(6, -4);
-            ctx.lineTo(10 + limbExtension, -12 - limbExtension * 0.8);
             ctx.stroke();
 
-            // Left & Right Legs
+            // 6. Expressive Visor / Eyes
+            ctx.fillStyle = skin.visor;
             ctx.beginPath();
-            ctx.moveTo(-5, 10);
-            ctx.lineTo(-9 - limbExtension * 0.7, 16 + limbExtension);
-            ctx.moveTo(5, 10);
-            ctx.lineTo(9 + limbExtension * 0.7, 16 + limbExtension);
+            ctx.ellipse(5.5, -2.5, 6.5, 4.8, -0.1, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.lineWidth = 2;
+            ctx.strokeStyle = '#2d3436';
             ctx.stroke();
+
+            // Eye Pupil (Looks toward active hook if hooked!)
+            let pupilOffsetX = 2;
+            let pupilOffsetY = 0;
+            if (player.hooked && player.activeHook) {
+                pupilOffsetX = 2.5;
+                pupilOffsetY = -1.5;
+            }
+            ctx.fillStyle = skin.pupil;
+            ctx.beginPath();
+            ctx.arc(5.5 + pupilOffsetX, -2.5 + pupilOffsetY, 2.3, 0, Math.PI * 2);
+            ctx.fill();
 
             ctx.restore();
         }
 
         // Render Frame
         function draw() {
-            const lvl = LEVELS[currentLevelIndex];
+            const lvl = currentLevelData;
 
             // Clear & Draw Gradient Sky Background
             const bgGrad = ctx.createLinearGradient(0, 0, 0, canvas.height);
@@ -889,7 +1072,7 @@
             for (const shape of bgShapes) {
                 const screenX = shape.x - cameraX * shape.parallax;
                 if (screenX > -200 && screenX < virtualWidth + 200) {
-                    ctx.fillStyle = 'rgba(255, 255, 255, 0.45)';
+                    ctx.fillStyle = 'rgba(255, 255, 255, 0.48)';
                     ctx.beginPath();
                     if (shape.type === 'circle') {
                         ctx.arc(screenX, shape.y, shape.size, 0, Math.PI * 2);
@@ -903,22 +1086,23 @@
             // World Camera Transform
             ctx.translate(-cameraX, 0);
 
-            // Draw Checkered Finish Line
-            const finishX = lvl.finishX;
-            const squareSize = 24;
-            const cols = 3;
-            const rows = Math.ceil(VIRTUAL_HEIGHT / squareSize);
+            // Draw Checkered Finish Line (Only in Levels Mode)
+            if (gameMode === 'LEVELS' && isFinite(lvl.finishX)) {
+                const finishX = lvl.finishX;
+                const squareSize = 24;
+                const cols = 3;
+                const rows = Math.ceil(VIRTUAL_HEIGHT / squareSize);
 
-            for (let r = 0; r < rows; r++) {
-                for (let c = 0; c < cols; c++) {
-                    ctx.fillStyle = (r + c) % 2 === 0 ? '#2d3436' : '#ffffff';
-                    ctx.fillRect(finishX + c * squareSize, r * squareSize, squareSize, squareSize);
+                for (let r = 0; r < rows; r++) {
+                    for (let c = 0; c < cols; c++) {
+                        ctx.fillStyle = (r + c) % 2 === 0 ? '#2d3436' : '#ffffff';
+                        ctx.fillRect(finishX + c * squareSize, r * squareSize, squareSize, squareSize);
+                    }
                 }
-            }
 
-            // Finish Line Banner Pole & Glow
-            ctx.fillStyle = 'rgba(0, 184, 148, 0.15)';
-            ctx.fillRect(finishX - 15, 0, cols * squareSize + 30, VIRTUAL_HEIGHT);
+                ctx.fillStyle = 'rgba(0, 184, 148, 0.15)';
+                ctx.fillRect(finishX - 15, 0, cols * squareSize + 30, VIRTUAL_HEIGHT);
+            }
 
             // Find Nearest Hook for Visual Target Indicator
             const nearestHook = !player.hooked ? findNearestHook() : player.activeHook;
@@ -1012,10 +1196,11 @@
             }
 
             // Draw Speed Trail
+            const activeSkin = SKINS[currentSkinIndex];
             for (const t of trail) {
                 ctx.beginPath();
                 ctx.arc(t.x, t.y, t.radius, 0, Math.PI * 2);
-                ctx.fillStyle = `rgba(255, 71, 87, ${t.alpha * 0.45})`;
+                ctx.fillStyle = activeSkin.aura.replace('0.22', (t.alpha * 0.45).toFixed(2)).replace('0.25', (t.alpha * 0.45).toFixed(2));
                 ctx.fill();
             }
 
@@ -1049,7 +1234,7 @@
 
         // Start Game on Window Load
         window.onload = function () {
-            loadLevel(0);
+            startGame(1);
             gameLoop();
         };
     </script>
